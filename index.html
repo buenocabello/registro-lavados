@@ -332,6 +332,7 @@ button.paid:active{transform:scale(.93)}
 .hint{font-size:13px;color:var(--green);font-weight:600;display:flex;gap:5px;align-items:center}
 .form-note{background:color-mix(in srgb,var(--blue) 12%,transparent);color:var(--blue);border-radius:12px;padding:10px 14px;font-size:14px;font-weight:500}
 .form-err{color:var(--red);font-size:14px;font-weight:500;margin:0 16px}
+.row input.secreto:not(:placeholder-shown){-webkit-text-security:disc}
 .photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;padding:10px;background:var(--sheet-card);border-radius:12px}
 .ph{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--fill);max-width:100%}
 .ph img{width:100%;height:100%;object-fit:cover;cursor:zoom-in;display:block}
@@ -896,10 +897,11 @@ button.paid:active{transform:scale(.93)}
         <p class="g-label">IA para dictar</p>
         <div class="group">
           <div class="row" style="padding-block:12px"><span id="sKeyState" style="font-size:15px;color:var(--label-2)"></span></div>
-          <label class="row"><span class="row-label">Clave</span><input id="sKey" type="password" autocomplete="off" placeholder="sk-ant-…" spellcheck="false"></label>
+          <label class="row"><span class="row-label">Clave</span><input id="sKey" class="secreto" type="text" name="clave-ia-anthropic" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" placeholder="sk-ant-…"></label>
         </div>
+        <p class="form-err" id="sKeyErr" hidden></p>
         <button type="button" class="btn btn-tinted" id="sKeySave" style="margin-top:4px">Guardar clave</button>
-        <p class="g-foot">Sirve para que la IA entienda lo que dictáis. Se crea en console.anthropic.com, en «API Keys», y se paga por uso: unos céntimos por cada dictado. Una vez guardada, nadie puede verla desde la app.</p>
+        <p class="g-foot">No es tu contraseña de la app. Es una clave larga que empieza por «sk-ant-» y se crea en console.anthropic.com, en «API Keys». Allí hay que añadir saldo: se paga por uso, uno o dos céntimos por cada dictado. Una vez guardada, nadie puede verla desde la app.</p>
       </div>
       <div id="sEjWrap" hidden>
         <p class="g-label">Ejemplos</p>
@@ -2564,6 +2566,8 @@ function sampleErrText(code){
       V.aiOff = true; return 'La IA aún no está activada: el dueño tiene que poner la clave en Ajustes. Pulsa «Rellenar formulario» para apuntarlo a mano.';
     case 'clave_mala':
       V.aiOff = true; return 'La clave de la IA no funciona. El dueño tiene que revisarla en Ajustes. Pulsa «Rellenar formulario».';
+    case 'sin_saldo':
+      V.aiOff = true; return 'La cuenta de la IA no tiene saldo. El dueño tiene que añadirlo en console.anthropic.com. Pulsa «Rellenar formulario».';
     case 'no_miembro': case 'peticion_mala':
       V.aiOff = true; return 'La IA no está disponible ahora. Pulsa «Rellenar formulario» para apuntarlo a mano.';
     case 'rate_limited': return 'Has hecho muchas peticiones seguidas. Espera un momento y vuelve a intentarlo.';
@@ -3196,13 +3200,30 @@ function wireAuth(){
     try { await callEquipo({ accion: 'password', user_id: pwFor, password: p }); toast('Contraseña cambiada'); $('#sPwBox').hidden = true; pwFor = null; }
     catch (x) { toast(AUTH_ERR[x && x.code] || 'No se ha podido cambiar la contraseña'); }
   });
+  const keyErr = t => { const el = $('#sKeyErr'); el.textContent = t || ''; el.hidden = !t; };
+  $('#sKey').addEventListener('input', () => keyErr(''));
   $('#sKeySave').addEventListener('click', async () => {
-    const k = $('#sKey').value.trim();
-    const { error } = await sb.rpc('guardar_clave_ia', { clave: k });
-    if (error){ toast('No se ha podido guardar la clave'); return; }
-    $('#sKey').value = '';
-    await checkAI();
-    toast(k ? 'Clave guardada: la IA está activada' : 'Clave quitada');
+    const k = $('#sKey').value.replace(/\s+/g, '');
+    if (k && !/^sk-ant-[A-Za-z0-9_-]{20,}$/.test(k)){
+      keyErr('Eso no es una clave de la IA. No pongas tu contraseña: la clave empieza por «sk-ant-» y es muy larga. Cópiala de console.anthropic.com → API Keys.');
+      return;
+    }
+    keyErr('');
+    const btn = $('#sKeySave'); btn.disabled = true;
+    try {
+      const { error } = await sb.rpc('guardar_clave_ia', { clave: k });
+      if (error){ keyErr(/clave_formato/.test(error.message || '') ? 'Eso no es una clave de la IA. Debe empezar por «sk-ant-».' : 'No se ha podido guardar la clave. Revisa la conexión.'); return; }
+      $('#sKey').value = '';
+      await checkAI();
+      if (!k){ toast('Clave quitada'); return; }
+      // Comprobar que la clave funciona (no gasta saldo)
+      const { error: pe } = await sb.functions.invoke('interpretar', { body: { accion: 'probar' } });
+      if (!pe){ toast('Clave correcta: la IA está activada'); return; }
+      let code = '';
+      try { const b = await pe.context.json(); code = (b && b.error) || ''; } catch {}
+      if (code === 'clave_mala') keyErr('Clave guardada, pero Anthropic dice que no es válida. Crea una nueva en console.anthropic.com y pégala aquí.');
+      else toast('Clave guardada. No he podido comprobarla ahora; prueba a dictar algo.');
+    } finally { btn.disabled = false; }
   });
 }
 })();

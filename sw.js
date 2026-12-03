@@ -1,5 +1,5 @@
 // Guarda la app en el móvil para que abra al momento. Los datos siempre se piden a la nube.
-const VERSION = 'lavados-v1';
+const VERSION = 'lavados-v2';
 const APP = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 const LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';
 
